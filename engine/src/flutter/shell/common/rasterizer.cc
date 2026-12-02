@@ -5,6 +5,7 @@
 #include "flutter/shell/common/rasterizer.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 
@@ -12,6 +13,7 @@
 #include "flow/frame_timings.h"
 #include "flutter/common/constants.h"
 #include "flutter/common/graphics/persistent_cache.h"
+#include "flutter/flow/diff_context.h"
 #include "flutter/flow/layers/offscreen_surface.h"
 #include "flutter/fml/time/time_delta.h"
 #include "flutter/fml/time/time_point.h"
@@ -241,6 +243,7 @@ void Rasterizer::DrawLastLayerTrees(
   for (auto& [view_id, view_record] : view_records_) {
     if (view_record.last_successful_task) {
       tasks.push_back(std::move(view_record.last_successful_task));
+      view_record.redrawing_last = true;
     }
   }
   if (tasks.empty()) {
@@ -708,8 +711,29 @@ std::unique_ptr<FrameItem> Rasterizer::DrawToSurfacesUnsafe(
   std::vector<std::unique_ptr<LayerTreeTask>> resubmitted_tasks;
   for (std::unique_ptr<LayerTreeTask>& task : tasks) {
     int64_t view_id = task->view_id;
-    std::unique_ptr<LayerTree> layer_tree = std::move(task->layer_tree);
     float device_pixel_ratio = task->device_pixel_ratio;
+
+    // A view whose new frame would draw exactly what is on screen keeps
+    // its last frame: nothing is rasterized or presented for it (one view
+    // per monitor: an idle monitor must not redraw because another one
+    // changed). The tree on screen stays the reference for later diffs.
+    {
+      auto& record = EnsureViewRecord(view_id);
+      bool redraw = std::exchange(record.redrawing_last, false);
+      const LayerTreeTask* shown =
+          record.last_successful_task ? record.last_successful_task.get()
+          : redraw                    ? task.get()
+                                      : nullptr;
+      if (LayerTreeUnchanged(*task, shown)) {
+        if (!record.last_successful_task) {
+          record.last_successful_task = std::move(task);
+        }
+        record.last_draw_status = DrawSurfaceStatus::kSuccess;
+        continue;
+      }
+    }
+
+    std::unique_ptr<LayerTree> layer_tree = std::move(task->layer_tree);
 
     DrawSurfaceStatus status = DrawToSurfaceUnsafe(
         view_id, *layer_tree, device_pixel_ratio, presentation_time);
@@ -746,6 +770,51 @@ std::unique_ptr<FrameItem> Rasterizer::DrawToSurfacesUnsafe(
         frame_timings_recorder.CloneUntil(
             FrameTimingsRecorder::State::kBuildEnd));
   }
+}
+
+static bool SkipUnchangedViews() {
+  static const bool enabled = [] {
+    const char* v = std::getenv("FLUTTER_SKIP_UNCHANGED_VIEWS");
+    return v != nullptr && v[0] == '1';
+  }();
+  return enabled;
+}
+
+bool Rasterizer::LayerTreeUnchanged(LayerTreeTask& task,
+                                    const LayerTreeTask* shown) {
+  LayerTree& layer_tree = *task.layer_tree;
+  if (!SkipUnchangedViews() || !layer_tree.root_layer()) {
+    return false;
+  }
+  const LayerTree* shown_tree = shown ? shown->layer_tree.get() : nullptr;
+  // Comparable only if the embedder presented the frame on screen (it may
+  // decline frames) at the same size and pixel ratio.
+  bool comparable =
+      shown_tree && shown_tree->root_layer() &&
+      shown->device_pixel_ratio == task.device_pixel_ratio &&
+      shown_tree->frame_size() == layer_tree.frame_size() &&
+      (!external_view_embedder_ ||
+       external_view_embedder_->LastFramePresented(task.view_id));
+  // `shown` may be `task` itself (a redraw): diff against a copy of its
+  // paint regions.
+  const PaintRegionMap shown_regions =
+      comparable ? shown_tree->paint_region_map() : PaintRegionMap();
+  DiffContext context(layer_tree.frame_size(), layer_tree.paint_region_map(),
+                      shown_regions, surface_ && surface_->EnableRasterCache(),
+                      surface_ && surface_->GetAiksContext() != nullptr);
+  context.SetTextureRegistry(compositor_context_->texture_registry().get());
+  context.PushCullRect(DlRect::MakeSize(layer_tree.frame_size()));
+  {
+    DiffContext::AutoSubtreeRestore subtree(&context);
+    if (!comparable) {
+      context.MarkSubtreeDirty(DlRect::MakeSize(layer_tree.frame_size()));
+    }
+    layer_tree.root_layer()->Diff(&context,
+                                  comparable ? shown_tree->root_layer()
+                                             : nullptr);
+  }
+  return comparable &&
+         context.ComputeDamage(DlIRect(), 1, 1).frame_damage.IsEmpty();
 }
 
 /// \see Rasterizer::DrawToSurfaces

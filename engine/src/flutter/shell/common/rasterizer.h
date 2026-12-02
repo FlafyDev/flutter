@@ -642,7 +642,16 @@ class Rasterizer final : public SnapshotDelegate,
   struct ViewRecord {
     std::unique_ptr<LayerTreeTask> last_successful_task;
     std::optional<DrawSurfaceStatus> last_draw_status;
+    // DrawLastLayerTrees moved last_successful_task into the frame being
+    // drawn: that task's tree is the one on screen.
+    bool redrawing_last = false;
   };
+
+  // With FLUTTER_SKIP_UNCHANGED_VIEWS=1: whether `task` would draw exactly
+  // what `shown` (the frame on screen, possibly `task` itself) drew, so the
+  // view's frame can be skipped. Always computes `task`'s paint regions,
+  // which later diffs against it need.
+  bool LayerTreeUnchanged(LayerTreeTask& task, const LayerTreeTask* shown);
 
   // |SnapshotDelegate|
   std::unique_ptr<GpuImageResult> MakeSkiaGpuImage(
