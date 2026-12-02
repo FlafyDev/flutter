@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -1394,6 +1395,55 @@ MakeRenderTargetFromSkSurface(FlutterBackingStore backing_store,
                                        std::move(on_release), nullptr, nullptr);
 }
 
+#if defined(SHELL_ENABLE_VULKAN) && defined(IMPELLER_SUPPORTS_RENDERING)
+// Transient attachments (MSAA color, depth/stencil) for Vulkan backing stores,
+// shared per size, format and MSAA mode like the onscreen swapchain shares
+// them across its images. Without this, an embedder that sets
+// avoid_backing_store_cache (a new backing store every frame, e.g. to scan
+// each frame out) reallocates them every frame. Owned by one engine's render
+// target callback, so it never outlives that engine's context.
+class BackingStoreTransientsCache {
+ public:
+  std::shared_ptr<impeller::SwapchainTransientsVK> Get(
+      const std::shared_ptr<impeller::Context>& context,
+      const impeller::TextureDescriptor& desc,
+      bool enable_msaa) {
+    std::scoped_lock lock(mutex_);
+    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+      if (it->size == desc.size && it->format == desc.format &&
+          it->msaa == enable_msaa &&
+          it->transients->GetContext().lock() == context) {
+        Entry hit = *it;
+        entries_.erase(it);
+        entries_.push_back(hit);  // most recently used last
+        return hit.transients;
+      }
+    }
+    auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
+        context, desc, enable_msaa);
+    // A few sizes at once (one per output); drop the least recently used.
+    if (entries_.size() >= kMaxEntries) {
+      entries_.erase(entries_.begin());
+    }
+    entries_.push_back({desc.size, desc.format, enable_msaa, transients});
+    return transients;
+  }
+
+ private:
+  static constexpr size_t kMaxEntries = 8;
+  struct Entry {
+    impeller::ISize size;
+    impeller::PixelFormat format;
+    bool msaa;
+    std::shared_ptr<impeller::SwapchainTransientsVK> transients;
+  };
+  std::mutex mutex_;
+  std::vector<Entry> entries_;
+};
+#else
+class BackingStoreTransientsCache {};
+#endif
+
 // Wraps an embedder-supplied VkImage as an Impeller render target, mirroring
 // the onscreen path in GPUSurfaceVulkanImpeller: the image is the MSAA resolve
 // target, with transient MSAA color and depth/stencil attachments.
@@ -1409,7 +1459,8 @@ MakeRenderTargetFromBackingStoreImpeller(
     const fml::closure& on_release,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
     const FlutterBackingStoreConfig& config,
-    const FlutterVulkanBackingStore* vulkan) {
+    const FlutterVulkanBackingStore* vulkan,
+    BackingStoreTransientsCache* transients_cache) {
 #if defined(SHELL_ENABLE_VULKAN) && defined(IMPELLER_SUPPORTS_RENDERING)
   if (!aiks_context) {
     FML_LOG(ERROR) << "No Impeller context for the Vulkan backing store.";
@@ -1446,8 +1497,12 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      context, desc, /*enable_msaa=*/!context->GetFlags().use_sdfs);
+  const bool enable_msaa = !context->GetFlags().use_sdfs;
+  auto transients =
+      transients_cache
+          ? transients_cache->Get(context, desc, enable_msaa)
+          : std::make_shared<impeller::SwapchainTransientsVK>(context, desc,
+                                                              enable_msaa);
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
       transients, wrapped, []() -> bool { return true; });
   if (!surface) {
@@ -1477,7 +1532,8 @@ CreateEmbedderRenderTarget(
     const FlutterBackingStoreConfig& config,
     GrDirectContext* context,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
-    bool enable_impeller) {
+    bool enable_impeller,
+    BackingStoreTransientsCache* transients_cache) {
   FlutterBackingStore backing_store = {};
   backing_store.struct_size = sizeof(backing_store);
 
@@ -1610,7 +1666,7 @@ CreateEmbedderRenderTarget(
       if (enable_impeller) {
         render_target = MakeRenderTargetFromBackingStoreImpeller(
             backing_store, collect_callback.Release(), aiks_context, config,
-            &backing_store.vulkan);
+            &backing_store.vulkan, transients_cache);
         break;
       } else {
         auto skia_surface = MakeSkSurfaceFromBackingStore(
@@ -1667,13 +1723,15 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
 
   flutter::EmbedderExternalViewEmbedder::CreateRenderTargetCallback
       create_render_target_callback =
-          [captured_compositor, enable_impeller](
+          [captured_compositor, enable_impeller,
+           transients_cache = std::make_shared<BackingStoreTransientsCache>()](
               GrDirectContext* context,
               const std::shared_ptr<impeller::AiksContext>& aiks_context,
               const auto& config) {
             return CreateEmbedderRenderTarget(&captured_compositor, config,
                                               context, aiks_context,
-                                              enable_impeller);
+                                              enable_impeller,
+                                              transients_cache.get());
           };
 
   flutter::EmbedderExternalViewEmbedder::PresentCallback present_callback;
