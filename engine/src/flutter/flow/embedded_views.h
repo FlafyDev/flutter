@@ -515,6 +515,14 @@ class ExternalViewEmbedder {
 
   // Whether the embedder should support dynamic thread merging.
   //
+  // Whether the last frame submitted for `flutter_view_id` reached the
+  // screen. An embedder that declines a frame (its present callback returns
+  // false) makes the rasterizer redraw that view's next frame even when the
+  // frame's content is unchanged (see Rasterizer, skipping unchanged views).
+  virtual bool LastFramePresented(int64_t flutter_view_id) const {
+    return true;
+  }
+
   // Returning `true` results a |RasterThreadMerger| instance to be created.
   // * See also |BegineFrame| and |EndFrame| for getting the
   // |RasterThreadMerger| instance.

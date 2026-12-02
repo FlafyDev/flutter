@@ -539,6 +539,12 @@ class LayerBuilder {
 
 };  // namespace
 
+bool EmbedderExternalViewEmbedder::LastFramePresented(
+    int64_t flutter_view_id) const {
+  auto found = last_frame_presented_.find(flutter_view_id);
+  return found == last_frame_presented_.end() || found->second;
+}
+
 void EmbedderExternalViewEmbedder::SubmitFlutterView(
     int64_t flutter_view_id,
     GrDirectContext* context,
@@ -624,7 +630,9 @@ void EmbedderExternalViewEmbedder::SubmitFlutterView(
 
     builder.PushLayers(presented_layers);
 
-    presented_layers.InvokePresentCallback(flutter_view_id, present_callback_);
+    last_frame_presented_[flutter_view_id] =
+        presented_layers.InvokePresentCallback(flutter_view_id,
+                                               present_callback_);
   }
 
   // See why this is necessary in the comment where this collection in

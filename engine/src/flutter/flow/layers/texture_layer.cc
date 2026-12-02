@@ -24,9 +24,9 @@ void TextureLayer::Diff(DiffContext* context, const Layer* old_layer) {
   if (!context->IsSubtreeDirty()) {
     FML_DCHECK(old_layer);
     auto prev = old_layer->as_texture_layer();
-    // TODO(knopp) It would be nice to be able to determine that a texture is
-    // dirty
-    context->MarkSubtreeDirty(context->GetOldLayerPaintRegion(prev));
+    if (!ShowsSameFrameAs(context, prev)) {
+      context->MarkSubtreeDirty(context->GetOldLayerPaintRegion(prev));
+    }
   }
 
   // Make sure DiffContext knows there is a TextureLayer in this subtree.
@@ -37,6 +37,19 @@ void TextureLayer::Diff(DiffContext* context, const Layer* old_layer) {
   context->MarkSubtreeHasTextureLayer();
   context->AddLayerBounds(DlRect::MakeOriginSize(offset_, size_));
   context->SetLayerPaintRegion(this, context->CurrentSubtreeRegion());
+}
+
+bool TextureLayer::ShowsSameFrameAs(DiffContext* context,
+                                    const TextureLayer* prev) const {
+  // Without the registry a texture's frames can't be told apart.
+  if (!context->texture_registry() || !prev->painted_generation_ ||
+      prev->texture_id_ != texture_id_ || prev->offset_ != offset_ ||
+      prev->size_ != size_ || prev->freeze_ != freeze_ ||
+      prev->sampling_ != sampling_) {
+    return false;
+  }
+  auto texture = context->texture_registry()->GetTexture(texture_id_);
+  return texture && texture->FrameGeneration() == *prev->painted_generation_;
 }
 
 void TextureLayer::Preroll(PrerollContext* context) {
@@ -54,8 +67,10 @@ void TextureLayer::Paint(PaintContext& context) const {
           : nullptr;
   if (!texture) {
     TRACE_EVENT_INSTANT0("flutter", "null texture");
+    painted_generation_.reset();
     return;
   }
+  painted_generation_ = texture->FrameGeneration();
   DlPaint paint;
   // Set AA to false to preserve historical behavior. See
   // https://github.com/flutter/flutter/pull/193939

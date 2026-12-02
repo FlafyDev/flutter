@@ -169,9 +169,11 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
 
     impeller::ISize frame_size{size.width, size.height};
     if (transients_ == nullptr || transients_size_ != frame_size) {
+      // SDF rendering antialiases analytically; it is Impeller's non-MSAA
+      // mode, so the 4x MSAA attachment and its resolve are skipped.
       transients_ = std::make_shared<impeller::SwapchainTransientsVK>(
           impeller_context_, desc,
-          /*enable_msaa=*/true);
+          /*enable_msaa=*/!impeller_context_->GetFlags().use_sdfs);
       transients_size_ = frame_size;
     }
 

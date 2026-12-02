@@ -197,12 +197,22 @@ vk::UniqueRenderPass RenderPassBuilderVK::Build(
   deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
   deps[0].dstSubpass = 0u;
   deps[0].srcStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput |
-                         vk::PipelineStageFlagBits::eFragmentShader;
+                         vk::PipelineStageFlagBits::eFragmentShader |
+                         vk::PipelineStageFlagBits::eEarlyFragmentTests |
+                         vk::PipelineStageFlagBits::eLateFragmentTests |
+                         vk::PipelineStageFlagBits::eTransfer;
   deps[0].srcAccessMask = vk::AccessFlagBits::eShaderRead |
-                          vk::AccessFlagBits::eColorAttachmentWrite;
-  deps[0].dstStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-  deps[0].dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
-  deps[0].dependencyFlags = kSelfDependencyFlags;
+                          vk::AccessFlagBits::eColorAttachmentWrite |
+                          vk::AccessFlagBits::eDepthStencilAttachmentWrite |
+                          vk::AccessFlagBits::eTransferRead |
+                          vk::AccessFlagBits::eTransferWrite;
+  deps[0].dstStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput |
+                         vk::PipelineStageFlagBits::eEarlyFragmentTests |
+                         vk::PipelineStageFlagBits::eLateFragmentTests;
+  deps[0].dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite |
+                          vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+  // Transfer accesses (e.g. a copy from the previous resolve) are not
+  // framebuffer-local, so the incoming dependency cannot be by-region.
 
   // Self dependency for reading back the framebuffer, necessary for
   // programmable blend support / framebuffer fetch.

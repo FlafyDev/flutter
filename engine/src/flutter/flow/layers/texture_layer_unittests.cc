@@ -114,6 +114,61 @@ TEST_F(TextureLayerDiffTest, TextureInRetainedLayer) {
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
 }
 
+TEST_F(TextureLayerDiffTest, TextureWithoutNewFrameAddsNoDamage) {
+  const DlSize size(100, 100);
+  auto texture =
+      std::make_shared<MockTexture>(0, MockTexture::MakeTestTexture(20, 20, 5));
+  texture_registry()->RegisterTexture(texture);
+  auto diff = [&](MockLayerTree& tree, const MockLayerTree& old) {
+    return DiffLayerTree(tree, old, DlIRect(), 0, 0, true, false,
+                         texture_registry().get());
+  };
+  auto paint = [&](TextureLayer& layer) {
+    layer.Preroll(preroll_context());
+    layer.Paint(display_list_paint_context());
+  };
+
+  MockLayerTree tree1;
+  auto layer1 = std::make_shared<TextureLayer>(DlPoint(), size, 0, false,
+                                               DlImageSampling::kLinear);
+  tree1.root()->Add(layer1);
+  EXPECT_EQ(diff(tree1, MockLayerTree()).frame_damage,
+            DlIRect::MakeLTRB(0, 0, 100, 100));
+  paint(*layer1);
+
+  // A rebuilt layer showing the same texture frame: nothing to repaint.
+  MockLayerTree tree2;
+  auto layer2 = std::make_shared<TextureLayer>(DlPoint(), size, 0, false,
+                                               DlImageSampling::kLinear);
+  tree2.root()->Add(layer2);
+  EXPECT_TRUE(diff(tree2, tree1).frame_damage.IsEmpty());
+
+  // The same (retained) layer redrawn: nothing to repaint either.
+  MockLayerTree tree3;
+  tree3.root()->Add(layer1);
+  EXPECT_TRUE(diff(tree3, tree1).frame_damage.IsEmpty());
+
+  // A new texture frame damages the layer.
+  texture->IncrementFrameGeneration();
+  MockLayerTree tree4;
+  tree4.root()->Add(layer1);
+  EXPECT_EQ(diff(tree4, tree1).frame_damage,
+            DlIRect::MakeLTRB(0, 0, 100, 100));
+
+  // Painting that frame makes it current again.
+  paint(*layer1);
+  MockLayerTree tree5;
+  tree5.root()->Add(layer1);
+  EXPECT_TRUE(diff(tree5, tree4).frame_damage.IsEmpty());
+
+  // Moving the layer damages it even without a new frame.
+  MockLayerTree tree6;
+  tree6.root()->Add(std::make_shared<TextureLayer>(
+      DlPoint(10, 0), size, 0, false, DlImageSampling::kLinear));
+  EXPECT_EQ(diff(tree6, tree5).frame_damage,
+            DlIRect::MakeLTRB(0, 0, 110, 100));
+}
+
 TEST_F(TextureLayerTest, OpacityInheritance) {
   const DlPoint layer_offset = DlPoint();
   const DlSize layer_size = DlSize(8.0f, 8.0f);

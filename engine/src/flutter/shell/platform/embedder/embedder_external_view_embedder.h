@@ -102,6 +102,9 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
   DlCanvas* CompositeEmbeddedView(int64_t view_id) override;
 
   // |ExternalViewEmbedder|
+  // |ExternalViewEmbedder|
+  bool LastFramePresented(int64_t flutter_view_id) const override;
+
   void SubmitFlutterView(
       int64_t flutter_view_id,
       GrDirectContext* context,
@@ -113,6 +116,8 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
 
  private:
   const bool avoid_backing_store_cache_;
+  // Per view: whether the embedder presented its last submitted frame.
+  std::unordered_map<int64_t, bool> last_frame_presented_;
   const CreateRenderTargetCallback create_render_target_callback_;
   const PresentCallback present_callback_;
   SurfaceTransformationCallback surface_transformation_callback_;

@@ -5,6 +5,7 @@
 #ifndef FLUTTER_COMMON_GRAPHICS_TEXTURE_H_
 #define FLUTTER_COMMON_GRAPHICS_TEXTURE_H_
 
+#include <atomic>
 #include <map>
 
 #include "flutter/display_list/dl_canvas.h"
@@ -55,6 +56,19 @@ class Texture : public ContextListener {
   // Called on raster thread.
   virtual void MarkNewFrameAvailable() = 0;
 
+  // Counts new frames of this texture (see IncrementFrameGeneration). Frame
+  // damage uses it to tell whether a texture layer's content changed since
+  // it was last painted. Any thread.
+  uint64_t FrameGeneration() const {
+    return frame_generation_.load(std::memory_order_acquire);
+  }
+
+  // Records that a new frame is available; called next to
+  // MarkNewFrameAvailable by whoever reports new frames. Any thread.
+  void IncrementFrameGeneration() {
+    frame_generation_.fetch_add(1, std::memory_order_acq_rel);
+  }
+
   // Called on raster thread.
   virtual void OnTextureUnregistered() = 0;
 
@@ -62,6 +76,7 @@ class Texture : public ContextListener {
 
  private:
   int64_t id_;
+  std::atomic<uint64_t> frame_generation_ = 0;
   FML_DISALLOW_COPY_AND_ASSIGN(Texture);
 };
 

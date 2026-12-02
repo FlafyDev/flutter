@@ -5,6 +5,8 @@
 #ifndef FLUTTER_FLOW_LAYERS_TEXTURE_LAYER_H_
 #define FLUTTER_FLOW_LAYERS_TEXTURE_LAYER_H_
 
+#include <optional>
+
 #include "flutter/flow/layers/layer.h"
 
 namespace flutter {
@@ -23,6 +25,10 @@ class TextureLayer : public Layer {
 
   void Diff(DiffContext* context, const Layer* old_layer) override;
 
+  // Whether `prev` (the layer this one replaces) last painted the frame of
+  // this layer's texture that is current now, at the same place.
+  bool ShowsSameFrameAs(DiffContext* context, const TextureLayer* prev) const;
+
   const TextureLayer* as_texture_layer() const override { return this; }
 
   void Preroll(PrerollContext* context) override;
@@ -34,6 +40,8 @@ class TextureLayer : public Layer {
   int64_t texture_id_;
   bool freeze_;
   DlImageSampling sampling_;
+  // The texture's frame generation when this layer was last painted.
+  mutable std::optional<uint64_t> painted_generation_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(TextureLayer);
 };
