@@ -1447,7 +1447,7 @@ MakeRenderTargetFromBackingStoreImpeller(
   }
 
   auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      context, desc, /*enable_msaa=*/true);
+      context, desc, /*enable_msaa=*/!context->GetFlags().use_sdfs);
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
       transients, wrapped, []() -> bool { return true; });
   if (!surface) {
