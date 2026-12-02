@@ -15,6 +15,8 @@
 
 namespace flutter {
 
+class TextureRegistry;
+
 class Layer;
 
 // Represents area that needs to be updated in front buffer (frame_damage) and
@@ -164,6 +166,15 @@ class DiffContext {
 
   bool impeller_enabled() const { return impeller_enabled_; }
 
+  // The registry of the textures that texture layers in the diffed trees
+  // display. With it, a texture layer whose texture has no new frame since
+  // the layer was last painted adds no damage; without it (the default),
+  // texture layers are always damaged.
+  void SetTextureRegistry(TextureRegistry* texture_registry) {
+    texture_registry_ = texture_registry;
+  }
+  TextureRegistry* texture_registry() const { return texture_registry_; }
+
   class Statistics {
    public:
     // Picture replaced by different picture
@@ -248,6 +259,7 @@ class DiffContext {
   const PaintRegionMap& last_frame_paint_region_map_;
   bool has_raster_cache_;
   bool impeller_enabled_;
+  TextureRegistry* texture_registry_ = nullptr;
 
   void AddDamage(const DlRect& rect);
 

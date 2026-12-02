@@ -20,6 +20,7 @@ std::optional<DlRect> FrameDamage::ComputeClipRect(
                         prev_layer_tree_ ? prev_layer_tree_->paint_region_map()
                                          : empty_paint_region_map,
                         has_raster_cache, impeller_enabled);
+    context.SetTextureRegistry(texture_registry_);
     context.PushCullRect(DlRect::MakeSize(layer_tree.frame_size()));
     {
       DiffContext::AutoSubtreeRestore subtree(&context);
@@ -119,6 +120,7 @@ RasterStatus CompositorContext::ScopedFrame::Raster(
 
   std::optional<DlRect> clip_rect;
   if (frame_damage) {
+    frame_damage->SetTextureRegistry(context_.texture_registry().get());
     clip_rect = frame_damage->ComputeClipRect(layer_tree, !ignore_raster_cache,
                                               !gr_context_);
 

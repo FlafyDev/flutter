@@ -1364,6 +1364,7 @@ void Shell::OnPlatformViewMarkTextureFrameAvailable(int64_t texture_id) {
         }
 
         texture->MarkNewFrameAvailable();
+        texture->IncrementFrameGeneration();
       });
 
   // Schedule a new frame without having to rebuild the layer tree.

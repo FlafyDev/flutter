@@ -60,6 +60,11 @@ class FrameDamage {
     additional_damage_ = additional_damage_.Union(damage);
   }
 
+  // Textures shown by the layer trees (see DiffContext::SetTextureRegistry).
+  void SetTextureRegistry(TextureRegistry* texture_registry) {
+    texture_registry_ = texture_registry;
+  }
+
   // Specifies clip rect alignment.
   void SetClipAlignment(int horizontal, int vertical) {
     horizontal_clip_alignment_ = horizontal;
@@ -97,6 +102,7 @@ class FrameDamage {
   DlIRect additional_damage_;
   std::optional<Damage> damage_;
   const LayerTree* prev_layer_tree_ = nullptr;
+  TextureRegistry* texture_registry_ = nullptr;
   int vertical_clip_alignment_ = 1;
   int horizontal_clip_alignment_ = 1;
   bool ignore_damage_ = false;
